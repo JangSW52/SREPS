@@ -9,7 +9,7 @@ import {ask,askVoice} from '../src/api';
 import {Reply} from '../src/types';
 import {send} from '../src/ble';
 export default function Create(){
- const {command,setCommand,pressure}=useStore();
+ const {command,setCommand,pressure,saveRule}=useStore();
  const [prompt,setPrompt]=useState('왼발 앞쪽을 60%로 0.6초 진동시켜 줘.');
  const [result,setResult]=useState<Reply|null>(null),[busy,setBusy]=useState(false),[recording,setRecording]=useState(false);
  const recorder=useAudioRecorder(RecordingPresets.HIGH_QUALITY);
@@ -54,6 +54,7 @@ export default function Create(){
    <View style={{flexDirection:'row',marginVertical:13}}>
     {result.command.shoes.map(s=><Heatmap key={s.side} side={s.side} values={s.motors.map(m=>m.intensity)}/>)}
    </View>
+   <Button title="규칙으로 저장" onPress={()=>{saveRule(prompt.trim().slice(0,40)||'햅틱 규칙',result.explanation,result.command);Alert.alert('저장됨','현재 세션에 규칙을 저장했습니다.')}}/>
    <Button title="편집기에 적용" onPress={()=>{setCommand(result.command);router.push('/editor')}}/>
    <Button title="신발에 전송" secondary onPress={async()=>{
     try{await send(result.command);setCommand(result.command);Alert.alert('전송 완료')}
