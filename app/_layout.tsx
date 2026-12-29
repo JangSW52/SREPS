@@ -1,0 +1,2 @@
+import React from 'react';import {Stack} from 'expo-router';import {Provider} from '../src/state';import {StatusBar} from 'expo-status-bar';
+export default function Layout(){return <Provider><StatusBar style="dark"/><Stack screenOptions={{headerShown:false}}/></Provider>}

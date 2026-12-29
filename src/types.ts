@@ -1,0 +1,10 @@
+export type Side='left'|'right';
+export const positions=['front','outer_front','outer_back','back','inner_back','inner_front'] as const;
+export type Position=typeof positions[number];
+export type Motor={position:Position;intensity:number};
+export type Shoe={side:Side;motors:Motor[]};
+export type Command={duration_ms:number;shoes:Shoe[]};
+export type Reply={request_id:string;explanation:string;command:Command};
+export const zero=():Motor[]=>positions.map(position=>({position,intensity:0}));
+export const initial=():Command=>({duration_ms:500,shoes:[{side:'left',motors:zero()},{side:'right',motors:zero()}]});
+export const labels:Record<Position,string>={front:'앞',outer_front:'바깥쪽 앞',outer_back:'바깥쪽 뒤',back:'뒤',inner_back:'안쪽 뒤',inner_front:'안쪽 앞'};
