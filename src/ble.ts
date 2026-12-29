@@ -3,7 +3,7 @@ import {Platform,PermissionsAndroid} from 'react-native';
 import {Buffer} from 'buffer';
 import {Command,Side,positions} from './types';
 import {parseCommand} from './schema';
-const service=process.env.EXPO_PUBLIC_BLE_SERVICE_UUID||'', write=process.env.EXPO_PUBLIC_BLE_WRITE_UUID||'';
+const service=process.env.EXPO_PUBLIC_BLE_SERVICE_UUID||'', write=process.env.EXPO_PUBLIC_BLE_WRITE_UUID||'', notify=process.env.EXPO_PUBLIC_BLE_NOTIFY_UUID||'';
 let manager:BleManager|undefined;const devices:Partial<Record<Side,Device>>={};
 const get=()=>manager??(manager=new BleManager());
 export const configured=()=>Boolean(service&&write);
@@ -46,7 +46,26 @@ export async function send(command:Command){
   await devices[side]!.writeCharacteristicWithResponseForService(service,write,bytes.toString('base64'));
  }
 }
-export function observePressure(_side:Side,_onSample:(values:number[])=>void):never{
- // Must be implemented against verified sensor notification framing.
- throw new Error('센서 Notify 바이너리 포맷 확인 전 실측 데이터를 수신할 수 없습니다.');
+export function observePressure(side:Side,onSample:(values:number[])=>void,onError?:(message:string)=>void):()=>void{
+ const d=devices[side];
+ if(!d)throw Error('센서 데이터 수신 전 신발을 연결하세요.');
+ if(!notify)throw Error('BLE Notify UUID가 설정되지 않았습니다.');
+ // OPTIONAL reference protocol: a GATT notification encoded as UTF-8 JSON
+ // {"version":1,"pressure":[0,20,40,60,80,100]}.
+ // Actual firmware format MUST be confirmed before this parser is enabled.
+ const sub=d.monitorCharacteristicForService(service,notify,(error,char)=>{
+  if(error){onError?.(error.message);return;}
+  if(!char?.value)return;
+  try{
+   const decoded=Buffer.from(char.value,'base64').toString('utf8');
+   const data:unknown=JSON.parse(decoded);
+   if(!data || typeof data!=='object')throw Error('Invalid sensor packet');
+   const value=data as Record<string,unknown>;
+   if(value.version!==1 || !Array.isArray(value.pressure) || value.pressure.length!==6 ||
+    !value.pressure.every(x=>typeof x==='number' && Number.isFinite(x) && x>=0 && x<=100))
+    throw Error('Invalid six-channel pressure payload');
+   onSample(value.pressure as number[]);
+  }catch(e){onError?.('센서 데이터 포맷 불일치: '+(e as Error).message);}
+ });
+ return ()=>sub.remove();
 }
