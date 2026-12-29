@@ -3,11 +3,11 @@ Never put LLM/STT keys in EXPO_PUBLIC_ variables or the mobile app.
 """
 import json
 import os
-from typing import Literal
+from typing import Literal, Optional
 from uuid import uuid4
 
 import httpx
-from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Header
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException
 from pydantic import BaseModel, Field, model_validator
 
 POSITIONS = ('front', 'outer_front', 'outer_back', 'back', 'inner_back', 'inner_front')
@@ -39,6 +39,14 @@ class Command(BaseModel):
 class Request(BaseModel):
     text: str = Field(min_length=1, max_length=2000)
     current_command: Command
+    pressure: dict[Literal['left','right'], list[float]] = Field(default_factory=dict)
+
+    @model_validator(mode='after')
+    def valid_pressure(self):
+        for readings in self.pressure.values():
+            if len(readings) != 6 or any(not (0 <= value <= 100) for value in readings):
+                raise ValueError('Pressure must contain six normalized values per shoe')
+        return self
 
 class Reply(BaseModel):
     request_id: str
@@ -94,7 +102,7 @@ async def generate(req: Request) -> Reply:
         'messages': [
             {'role':'system','content':SYSTEM},
             {'role':'user','content':json.dumps({
-                'text':req.text, 'current_command':req.current_command.model_dump()
+                'text':req.text, 'current_command':req.current_command.model_dump(), 'pressure':req.pressure
             }, ensure_ascii=False)}
         ],
         'temperature':0,
@@ -121,7 +129,7 @@ async def commands(req: Request):
     return await generate(req)
 
 @app.post('/v1/voice', response_model=Reply)
-async def voice(audio: UploadFile=File(...), current_command: str=Form(...)):
+async def voice(audio: UploadFile=File(...), current_command: str=Form(...), pressure: str=Form('{}')):
     """An OpenAI-style STT multipart endpoint is optional; output then uses the same LLM contract."""
     url = os.getenv('SREPS_STT_URL')
     if not url:
@@ -130,6 +138,8 @@ async def voice(audio: UploadFile=File(...), current_command: str=Form(...)):
         raise HTTPException(status_code=503, detail='STT URL must be HTTPS')
     try:
         current = Command.model_validate_json(current_command)
+        snapshot = json.loads(pressure)
+        validated = Request(text='voice', current_command=current, pressure=snapshot)
     except ValueError:
         raise HTTPException(status_code=422, detail='Invalid current command')
     data = await audio.read(5_000_001)
@@ -145,7 +155,7 @@ async def voice(audio: UploadFile=File(...), current_command: str=Form(...)):
                 files={'file':(audio.filename or 'audio.m4a',data,audio.content_type or 'audio/mp4')})
             r.raise_for_status()
             text = str(r.json()['text'])
-        return await generate(Request(text=text,current_command=current))
+        return await generate(Request(text=text,current_command=current,pressure=validated.pressure))
     except (httpx.HTTPError, KeyError, ValueError, TypeError) as exc:
         raise HTTPException(status_code=502, detail='STT unavailable or invalid transcript') from exc
 
